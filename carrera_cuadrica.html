@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carrera Cuádrica — Evaluación de Cálculo Multivariable</title>
+<style>
+  :root{
+    --bg:#07070b;
+    --panel:#0f0f16;
+    --track:#17171f;
+    --track-edge:#232330;
+    --red:#ff2b4c;
+    --yellow:#ffd93d;
+    --cyan:#29f1ff;
+    --magenta:#ff2bd6;
+    --text:#e9ecf3;
+    --dim:#7c7f92;
+    --good:#37ff9a;
+    --bad:#ff4d5e;
+    --font-display: 'Segoe UI', Arial, sans-serif;
+    --font-data: 'Consolas','SF Mono','Courier New', monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; height:100%;
+    background:var(--bg); color:var(--text);
+    font-family:var(--font-display);
+    overflow:hidden;
+  }
+  #app{position:relative; width:100vw; height:100vh; overflow:hidden;}
+
+  /* subtle CRT scanline overlay — one deliberate ambient effect */
+  .scanlines{
+    position:fixed; inset:0; pointer-events:none; z-index:999;
+    background:repeating-linear-gradient(
+      to bottom, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px,
+      transparent 2px, transparent 4px
+    );
+    mix-blend-mode:overlay;
+  }
+  .vignette{
+    position:fixed; inset:0; pointer-events:none; z-index:998;
+    box-shadow: inset 0 0 160px rgba(0,0,0,0.75);
+  }
+
+  .screen{
+    position:absolute; inset:0;
+    display:none;
+    align-items:center; justify-content:center;
+    flex-direction:column;
+  }
+  .screen.active{display:flex;}
+
+  /* ---------- REGISTRO ---------- */
+  #screen-register{
+    background:
+      radial-gradient(ellipse at 50% -10%, rgba(255,43,214,0.18), transparent 55%),
+      radial-gradient(ellipse at 50% 110%, rgba(41,241,255,0.14), transparent 55%),
+      var(--bg);
+  }
+  .reg-card{
+    width:min(420px, 88vw);
+    background:linear-gradient(180deg,#111119,#0b0b11);
+    border:1px solid #262633;
+    border-radius:10px;
+    padding:38px 32px 32px;
+    box-shadow:0 0 0 1px rgba(255,255,255,0.02), 0 20px 60px rgba(0,0,0,0.6);
+  }
+  .reg-kicker{
+    font-family:var(--font-data);
+    font-size:12px; letter-spacing:.14em; color:var(--cyan);
+    margin-bottom:6px;
+  }
+  .reg-title{
+    font-size:28px; font-weight:800; line-height:1.15; margin:0 0 4px;
+    font-style:italic; transform:skewX(-3deg);
+    background:linear-gradient(90deg,var(--yellow),var(--red));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .reg-sub{
+    color:var(--dim); font-size:13.5px; margin:0 0 26px; line-height:1.5;
+  }
+  .field{margin-bottom:16px;}
+  .field label{
+    display:block; font-size:12px; color:var(--dim); margin-bottom:6px;
+  }
+  .field input{
+    width:100%; padding:12px 14px; font-size:15px;
+    background:#0a0a10; border:1px solid #2b2b3a; border-radius:6px;
+    color:var(--text); outline:none; font-family:var(--font-display);
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .field input:focus{border-color:var(--cyan); box-shadow:0 0 0 3px rgba(41,241,255,0.12);}
+  #btn-start{
+    width:100%; margin-top:10px; padding:14px; border:none; border-radius:6px;
+    font-size:15px; font-weight:700; letter-spacing:.02em;
+    background:linear-gradient(90deg,var(--red),var(--magenta));
+    color:#fff; cursor:not-allowed; opacity:.4;
+    transition:opacity .2s, transform .1s;
+  }
+  #btn-start.ready{opacity:1; cursor:pointer;}
+  #btn-start.ready:hover{transform:translateY(-1px);}
+  #btn-start.ready:active{transform:translateY(0);}
+  .reg-foot{margin-top:18px; font-size:11.5px; color:#4b4d5c; line-height:1.5;}
+
+  /* ---------- JUEGO ---------- */
+  #screen-game{background:var(--bg); flex-direction:column; align-items:stretch;}
+  #hud{
+    display:flex; align-items:center; gap:0;
+    padding:10px 18px; background:#0b0b11; border-bottom:1px solid #232330;
+    font-family:var(--font-data); font-size:13px; flex-wrap:wrap;
+  }
+  .hud-item{
+    display:flex; flex-direction:column; gap:2px; padding:0 18px;
+    border-right:1px solid #232330;
+  }
+  .hud-item:last-child{border-right:none;}
+  .hud-label{font-size:10px; letter-spacing:.08em; color:var(--dim);}
+  .hud-value{font-size:16px; font-weight:700; color:var(--text);}
+  #hud-pits .hud-value{color:var(--magenta);}
+  #hud-speed .hud-value{color:var(--cyan);}
+  #hud-score .hud-value{color:var(--yellow);}
+  #hud-name .hud-value{color:var(--good); font-family:var(--font-display); font-size:14px;}
+
+  #game-stage{
+    position:relative; flex:1; display:flex; align-items:center; justify-content:center;
+    background:#050508; min-height:0; overflow:hidden;
+  }
+  canvas#gameCanvas{
+    display:block; border-radius:6px;
+    box-shadow:0 0 0 1px #232330, 0 30px 70px rgba(0,0,0,0.7);
+    max-width:100%; max-height:100%; width:auto; height:100%;
+    touch-action:none;
+  }
+
+  /* ---------- CONTROLES TÁCTILES (móvil) ---------- */
+  #touch-controls{
+    position:absolute; inset:0; pointer-events:none; z-index:40;
+    display:flex; align-items:flex-end; justify-content:space-between;
+    padding:16px;
+  }
+  #touch-controls .tc-group{
+    display:flex; gap:10px; pointer-events:auto;
+  }
+  .tc-btn{
+    width:64px; height:64px; border-radius:50%;
+    background:rgba(15,15,22,0.72); border:1px solid #2b2b3a;
+    color:var(--text); font-size:24px; display:flex; align-items:center; justify-content:center;
+    user-select:none; -webkit-user-select:none; backdrop-filter:blur(3px);
+    transition:transform .08s, background .08s, border-color .08s;
+  }
+  .tc-btn:active, .tc-btn.pressed{
+    transform:scale(0.9); background:rgba(41,241,255,0.18); border-color:var(--cyan);
+  }
+  #tc-accel{background:rgba(55,255,154,0.14); border-color:rgba(55,255,154,0.4); width:74px; height:74px; font-size:28px;}
+  #tc-accel.pressed{background:rgba(55,255,154,0.3);}
+  #tc-brake{background:rgba(255,77,94,0.1); border-color:rgba(255,77,94,0.35);}
+  #tc-brake.pressed{background:rgba(255,77,94,0.28); border-color:var(--red);}
+  @media (min-width:900px) and (pointer:fine){
+    #touch-controls{display:none;}
+  }
+  @media (max-width:899px), (pointer:coarse){
+    #controls-hint{display:none;}
+    .gauge-wrap{right:16px; bottom:96px; transform:scale(0.85); transform-origin:bottom right;}
+    #hud{font-size:11px;}
+    .hud-item{padding:0 10px;}
+    .hud-value{font-size:14px;}
+  }
+
+  /* ---------- BOTÓN DE SONIDO ---------- */
+  #btn-sound{
+    position:absolute; top:14px; right:16px; z-index:41;
+    width:38px; height:38px; border-radius:50%;
+    background:rgba(15,15,22,0.75); border:1px solid #2b2b3a; color:var(--text);
+    font-size:16px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  }
+
+  /* ---------- COUNTDOWN ---------- */
+  #countdown-overlay{
+    position:absolute; inset:0; z-index:45; display:none;
+    align-items:center; justify-content:center; background:rgba(3,3,6,0.55);
+  }
+  #countdown-overlay.active{display:flex;}
+  #countdown-num{
+    font-family:var(--font-data); font-weight:900; font-size:120px;
+    color:var(--cyan); text-shadow:0 0 30px rgba(41,241,255,0.7);
+    animation:pop .5s ease-out;
+  }
+  @keyframes pop{ from{transform:scale(0.4); opacity:0;} to{transform:scale(1); opacity:1;} }
+
+  /* ---------- SCREEN SHAKE ---------- */
+  @keyframes shake{
+    0%,100%{transform:translate(0,0);}
+    20%{transform:translate(-8px,4px);}
+    40%{transform:translate(7px,-5px);}
+    60%{transform:translate(-6px,-3px);}
+    80%{transform:translate(6px,4px);}
+  }
+  #game-stage.shake canvas#gameCanvas{ animation:shake .35s ease; }
+  #hit-flash{
+    position:absolute; inset:0; pointer-events:none;
+    background:rgba(255,43,76,0); transition:background .08s;
+  }
+  #pit-banner{
+    position:absolute; top:14px; left:50%; transform:translateX(-50%);
+    background:rgba(10,10,15,0.85); border:1px solid var(--magenta);
+    color:var(--magenta); padding:6px 16px; border-radius:20px;
+    font-family:var(--font-data); font-size:12px; letter-spacing:.06em;
+    opacity:0; transition:opacity .2s; white-space:nowrap;
+  }
+  #pit-banner.show{opacity:1;}
+
+  .gauge-wrap{
+    position:absolute; right:20px; bottom:20px; width:120px; height:70px;
+    pointer-events:none;
+  }
+  .gauge-arc{
+    width:120px; height:120px; border-radius:50%;
+    background:conic-gradient(from 180deg,
+      var(--good) 0deg, var(--yellow) 90deg, var(--red) 180deg,
+      transparent 180deg, transparent 360deg);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px));
+    position:absolute; top:0; left:0;
+  }
+  .gauge-needle{
+    position:absolute; left:60px; bottom:0px; width:3px; height:52px;
+    background:var(--text); transform-origin:bottom center;
+    transform:rotate(-90deg); border-radius:2px;
+    box-shadow:0 0 6px var(--cyan);
+    transition:transform .08s linear;
+  }
+  .gauge-cap{
+    position:absolute; left:54px; bottom:-6px; width:12px; height:12px;
+    background:var(--dim); border-radius:50%;
+  }
+  .gauge-label{
+    position:absolute; bottom:-16px; width:120px; text-align:center;
+    font-family:var(--font-data); font-size:10px; color:var(--dim); letter-spacing:.1em;
+  }
+
+  #controls-hint{
+    position:absolute; left:20px; bottom:20px;
+    font-family:var(--font-data); font-size:11px; color:var(--dim);
+    background:rgba(10,10,15,0.7); padding:8px 12px; border-radius:6px;
+    border:1px solid #232330; line-height:1.6;
+  }
+  #controls-hint b{color:var(--cyan);}
+
+  /* ---------- MODAL PIT ---------- */
+  #pit-modal-overlay{
+    position:absolute; inset:0; background:rgba(3,3,6,0.86);
+    display:none; align-items:center; justify-content:center; z-index:50;
+    backdrop-filter: blur(2px);
+  }
+  #pit-modal-overlay.active{display:flex;}
+  .pit-modal{
+    width:min(560px, 90vw); max-height:85vh; overflow:auto;
+    background:linear-gradient(180deg,#121219,#0c0c12);
+    border:1px solid var(--magenta); border-radius:10px;
+    padding:28px 26px; box-shadow:0 0 40px rgba(255,43,214,0.15);
+  }
+  .pit-modal-head{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:14px;
+  }
+  .pit-modal-head span{
+    font-family:var(--font-data); font-size:12px; color:var(--magenta); letter-spacing:.1em;
+  }
+  .pit-modal h3{
+    margin:0 0 20px; font-size:18px; line-height:1.5; font-weight:600;
+  }
+  .opt-btn{
+    display:block; width:100%; text-align:left; padding:12px 14px; margin-bottom:10px;
+    background:#0a0a10; border:1px solid #2b2b3a; border-radius:6px;
+    color:var(--text); font-size:14px; cursor:pointer; font-family:var(--font-display);
+    transition:border-color .12s, background .12s;
+  }
+  .opt-btn:hover:not(:disabled){border-color:var(--cyan);}
+  .opt-btn.correct{border-color:var(--good); background:rgba(55,255,154,0.09); color:var(--good);}
+  .opt-btn.incorrect{border-color:var(--bad); background:rgba(255,77,94,0.09); color:var(--bad);}
+  .opt-btn:disabled{cursor:default;}
+  #pit-feedback{
+    margin-top:14px; font-size:13px; line-height:1.6; color:var(--dim); min-height:20px;
+  }
+  #pit-continue{
+    margin-top:16px; display:none; padding:11px 20px; border:none; border-radius:6px;
+    background:linear-gradient(90deg,var(--cyan),var(--good)); color:#04140f;
+    font-weight:700; font-size:14px; cursor:pointer;
+  }
+
+  /* ---------- FINAL ---------- */
+  #screen-final{
+    background:
+      repeating-conic-gradient(#111 0% 25%, #060608 0% 50%) 0 0/56px 56px;
+    background-blend-mode:normal;
+  }
+  .final-card{
+    width:min(600px, 90vw); background:linear-gradient(180deg,#111119,#0b0b11);
+    border:1px solid #262633; border-radius:10px; padding:34px 32px;
+    box-shadow:0 20px 70px rgba(0,0,0,0.7);
+    max-height:88vh; overflow:auto;
+  }
+  .flag-strip{
+    height:14px; width:100%; margin-bottom:22px; border-radius:3px;
+    background: repeating-linear-gradient(45deg, #fff 0 10px, #111 10px 20px);
+  }
+  .final-title{font-size:13px; letter-spacing:.14em; color:var(--dim); font-family:var(--font-data);}
+  .final-name{font-size:24px; font-weight:800; margin:2px 0 18px;}
+  .grade-row{
+    display:flex; align-items:baseline; gap:14px; margin-bottom:22px;
+  }
+  .grade-num{
+    font-size:56px; font-weight:900; font-family:var(--font-data);
+    background:linear-gradient(90deg,var(--yellow),var(--red));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .grade-sub{color:var(--dim); font-size:13px;}
+  .stat-line{display:flex; justify-content:space-between; font-size:13px; color:var(--dim); padding:6px 0; border-bottom:1px solid #1c1c26;}
+  .stat-line b{color:var(--text); font-weight:600;}
+  .breakdown{margin-top:20px;}
+  .breakdown h4{font-size:12px; letter-spacing:.08em; color:var(--dim); margin:0 0 10px;}
+  .b-item{
+    display:flex; gap:10px; align-items:flex-start; padding:8px 0; font-size:12.5px;
+    border-bottom:1px solid #1a1a24; line-height:1.5;
+  }
+  .b-item .mark{flex:0 0 18px; font-weight:800;}
+  .b-item.ok .mark{color:var(--good);}
+  .b-item.no .mark{color:var(--bad);}
+  .final-actions{display:flex; gap:12px; margin-top:24px;}
+  .final-actions button{
+    flex:1; padding:12px; border-radius:6px; border:none; font-size:14px; font-weight:700; cursor:pointer;
+  }
+  #btn-restart{background:#1a1a24; color:var(--text); border:1px solid #2b2b3a;}
+  #btn-print{background:linear-gradient(90deg,var(--cyan),var(--good)); color:#04140f;}
+
+  @media print{
+    .scanlines,.vignette,#controls-hint{display:none !important;}
+    body{background:#fff; color:#000;}
+    .final-card{box-shadow:none; border:1px solid #999; background:#fff; color:#000;}
+    .grade-num{-webkit-text-fill-color:#000; background:none;}
+    .b-item{color:#000;}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="scanlines"></div>
+  <div class="vignette"></div>
+
+  <!-- PANTALLA 1: REGISTRO -->
+  <section id="screen-register" class="screen active">
+    <div class="reg-card">
+      <div class="reg-kicker">CÁLCULO MULTIVARIABLE // CIRCUITO CUÁDRICO</div>
+      <h1 class="reg-title">Carrera Cuádrica</h1>
+      <p class="reg-sub">Esquiva obstáculos, entra a los 10 pits y responde correctamente para obtener tu nota final.</p>
+      <div class="field">
+        <label for="in-name">Nombre completo</label>
+        <input id="in-name" type="text" placeholder="Ej. Ana María Gómez" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="in-code">Código / Identificación</label>
+        <input id="in-code" type="text" placeholder="Ej. 2024145678" autocomplete="off">
+      </div>
+      <button id="btn-start">Iniciar Carrera</button>
+      <div class="reg-foot">Controles: flechas o WASD. ↑/W acelera, ↓/S frena, ←/A y →/D cambian de carril.</div>
+    </div>
+  </section>
+
+  <!-- PANTALLA 2: JUEGO -->
+  <section id="screen-game" class="screen">
+    <div id="hud">
+      <div class="hud-item" id="hud-name">
+        <span class="hud-label">PILOTO</span>
+        <span class="hud-value">—</span>
+      </div>
+      <div class="hud-item" id="hud-pits">
+        <span class="hud-label">PITS</span>
+        <span class="hud-value">0 / 10</span>
+      </div>
+      <div class="hud-item" id="hud-speed">
+        <span class="hud-label">VELOCIDAD</span>
+        <span class="hud-value">0 km/h</span>
+      </div>
+      <div class="hud-item" id="hud-score">
+        <span class="hud-label">PUNTAJE</span>
+        <span class="hud-value">0</span>
+      </div>
+      <div class="hud-item" id="hud-time">
+        <span class="hud-label">TIEMPO</span>
+        <span class="hud-value">00:00</span>
+      </div>
+    </div>
+    <div id="game-stage">
+      <canvas id="gameCanvas" width="640" height="600"></canvas>
+      <div id="hit-flash"></div>
+      <div id="pit-banner">PIT ADELANTE</div>
+      <div id="controls-hint"><b>↑/W</b> acelerar · <b>↓/S</b> frenar · <b>←/A</b> <b>→/D</b> carril</div>
+      <div class="gauge-wrap">
+        <div class="gauge-arc"></div>
+        <div class="gauge-needle" id="gauge-needle"></div>
+        <div class="gauge-cap"></div>
+        <div class="gauge-label">km/h</div>
+      </div>
+      <button id="btn-sound" title="Silenciar/activar sonido">🔊</button>
+      <div id="countdown-overlay"><div id="countdown-num">3</div></div>
+      <div id="touch-controls">
+        <div class="tc-group">
+          <div class="tc-btn" id="tc-left">◀</div>
+          <div class="tc-btn" id="tc-right">▶</div>
+        </div>
+        <div class="tc-group">
+          <div class="tc-btn" id="tc-brake">▼</div>
+          <div class="tc-btn" id="tc-accel">▲</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL DE PIT -->
+    <div id="pit-modal-overlay">
+      <div class="pit-modal">
+        <div class="pit-modal-head">
+          <span id="pit-modal-title">PIT #1 / 10</span>
+          <span id="pit-modal-topic">SUPERFICIES CUÁDRICAS</span>
+        </div>
+        <h3 id="pit-question">—</h3>
+        <div id="pit-options"></div>
+        <div id="pit-feedback"></div>
+        <button id="pit-continue">Volver a la pista →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PANTALLA 3/4: FINAL -->
+  <section id="screen-final" class="screen">
+    <canvas id="confetti-canvas" style="position:absolute; inset:0; pointer-events:none; z-index:1;"></canvas>
+    <div class="final-card" style="position:relative; z-index:2;">
+      <div class="flag-strip"></div>
+      <div class="final-title">REPORTE DE CARRERA</div>
+      <div class="final-name" id="final-name">—</div>
+
+      <div class="grade-row">
+        <div class="grade-num" id="final-grade">0.0</div>
+        <div class="grade-sub">nota final&nbsp;/&nbsp;10.0<br>1 punto por respuesta correcta</div>
+      </div>
+
+      <div class="stat-line"><span>Código de estudiante</span><b id="final-code">—</b></div>
+      <div class="stat-line"><span>Respuestas correctas</span><b id="final-correct">0 / 10</b></div>
+      <div class="stat-line"><span>Pits completados</span><b id="final-pits">0 / 10</b></div>
+      <div class="stat-line"><span>Tiempo total de carrera</span><b id="final-time">00:00</b></div>
+      <div class="stat-line"><span>Puntaje arcade</span><b id="final-arcade-score">0</b></div>
+
+      <div class="breakdown">
+        <h4>DESGLOSE POR PREGUNTA</h4>
+        <div id="final-breakdown"></div>
+      </div>
+
+      <div class="final-actions">
+        <button id="btn-restart">Reiniciar carrera</button>
+        <button id="btn-print">Imprimir reporte</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ================= BANCO DE PREGUNTAS ================= */
+  const QUESTIONS = [
+    {
+      q: "¿Qué superficie cuádrica representa la ecuación x²/a² + y²/b² + z²/c² = 1?",
+      opts: ["Elipsoide", "Paraboloide elíptico", "Hiperboloide de una hoja", "Cono elíptico"],
+      correct: 0,
+      exp: "Es un elipsoide: los tres términos cuadráticos son positivos y suman 1, generando una superficie cerrada y acotada."
+    },
+    {
+      q: "Al hacer z = 0 en la ecuación de una superficie para hallar su traza en el plano xy, ¿qué se obtiene?",
+      opts: ["Siempre una recta", "La curva de intersección de la superficie con el plano xy", "El centro de la superficie", "La ecuación pierde sentido"],
+      correct: 1,
+      exp: "Las trazas se obtienen fijando una variable en 0 (o en una constante) e identificando la curva resultante en ese plano."
+    },
+    {
+      q: "La ecuación z = x²/a² + y²/b² corresponde a:",
+      opts: ["Hiperboloide de dos hojas", "Paraboloide elíptico", "Cilindro elíptico", "Cono elíptico"],
+      correct: 1,
+      exp: "Es un paraboloide elíptico: z depende linealmente mientras x, y aparecen al cuadrado, formando un 'tazón'."
+    },
+    {
+      q: "¿Cuál es la diferencia principal entre un hiperboloide de una hoja y uno de dos hojas?",
+      opts: [
+        "El número de variables involucradas",
+        "El número de términos negativos en la ecuación estándar (uno vs. dos)",
+        "El uso de coordenadas polares",
+        "El grado del polinomio"
+      ],
+      correct: 1,
+      exp: "Una hoja: dos términos positivos y uno negativo. Dos hojas: un término positivo y dos negativos."
+    },
+    {
+      q: "Un cilindro en ℝ³ generado por la curva x² + y² = r² (sin restricción sobre z) es:",
+      opts: ["Un cono", "Un cilindro circular recto", "Un paraboloide", "Un elipsoide"],
+      correct: 1,
+      exp: "Cuando una ecuación de dos variables se traslada a 3D sin restringir la tercera variable, se genera un cilindro."
+    },
+    {
+      q: "Al intersecar una superficie cuádrica con el plano z = k (constante), generalmente se obtiene:",
+      opts: ["Un único punto siempre", "Una curva cónica (elipse, hipérbola, etc.) en ese plano", "Una recta siempre", "La superficie desaparece"],
+      correct: 1,
+      exp: "Estas intersecciones (trazas) suelen ser secciones cónicas: elipses, hipérbolas o parábolas, según la superficie."
+    },
+    {
+      q: "La ecuación z² = x²/a² + y²/b² representa:",
+      opts: ["Un paraboloide hiperbólico", "Un cono elíptico", "Un elipsoide", "Un cilindro parabólico"],
+      correct: 1,
+      exp: "Es un cono elíptico: sus trazas horizontales son elipses que crecen linealmente con |z|."
+    },
+    {
+      q: "La superficie z = y²/b² − x²/a² se conoce comúnmente como:",
+      opts: ["Paraboloide elíptico", "Silla de montar (paraboloide hiperbólico)", "Hiperboloide de dos hojas", "Cono elíptico"],
+      correct: 1,
+      exp: "Es el paraboloide hiperbólico o 'silla de montar', con curvatura opuesta en cada dirección."
+    },
+    {
+      q: "Al completar cuadrados en una ecuación cuadrática general de tres variables, el objetivo principal es:",
+      opts: [
+        "Eliminar todas las variables",
+        "Llevarla a su forma canónica para identificar el tipo de superficie y su centro",
+        "Convertirla en una ecuación lineal",
+        "Aumentar su grado"
+      ],
+      correct: 1,
+      exp: "Completar cuadrados permite reescribir la ecuación en forma estándar y así reconocer la superficie y su centro."
+    },
+    {
+      q: "El eje de simetría de una superficie cuádrica suele corresponder a:",
+      opts: [
+        "La variable que aparece de forma lineal (no al cuadrado) en la ecuación estándar",
+        "Siempre el eje x",
+        "Siempre el eje z",
+        "Las cuádricas no tienen eje de simetría"
+      ],
+      correct: 0,
+      exp: "En superficies como el paraboloide, la variable lineal (no elevada al cuadrado) indica el eje sobre el cual se abre la figura."
+    }
+  ];
+
+  /* ================= ESTADO GLOBAL ================= */
+  const state = {
+    studentName: "",
+    studentCode: "",
+    running: false,
+    startTime: 0,
+    endTime: 0,
+    distance: 0,
+    speed: 0,          // unidades internas 0..MAX_SPEED
+    maxSpeed: 9.2,
+    carX: 320,          // posición horizontal del carro (centro canvas = 320)
+    laneVX: 0,
+    score: 0,
+    pitsCompleted: 0,
+    obstacles: [],
+    roadOffset: 0,
+    hitTimer: 0,
+    lastSpawn: 0,
+    keys: {},
+    answers: [],         // {qIndex, chosenIndex, correct}
+    pitModalOpen: false
+  };
+
+  const SEGMENT = 4000;              // distancia entre cada pit
+  const TOTAL_DISTANCE = SEGMENT * 10;
+  const TRACK_LEFT = 160, TRACK_RIGHT = 480; // límites de carretera (canvas 640 ancho)
+  const CAR_W = 40, CAR_H = 68;
+  const CAR_Y = 470;
+
+  /* ================= REGISTRO ================= */
+  const inName = document.getElementById('in-name');
+  const inCode = document.getElementById('in-code');
+  const btnStart = document.getElementById('btn-start');
+
+  function checkRegisterReady(){
+    const ready = inName.value.trim().length > 1 && inCode.value.trim().length > 0;
+    btnStart.classList.toggle('ready', ready);
+  }
+  inName.addEventListener('input', checkRegisterReady);
+  inCode.addEventListener('input', checkRegisterReady);
+
+  btnStart.addEventListener('click', () => {
+    if(!btnStart.classList.contains('ready')) return;
+    state.studentName = inName.value.trim();
+    state.studentCode = inCode.value.trim();
+    document.querySelector('#hud-name .hud-value').textContent = state.studentName;
+    showScreen('screen-game');
+    startGame();
+  });
+
+  function showScreen(id){
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+  }
+
+  /* ================= CANVAS / JUEGO ================= */
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const hitFlashEl = document.getElementById('hit-flash');
+  const pitBannerEl = document.getElementById('pit-banner');
+  const gaugeNeedle = document.getElementById('gauge-needle');
+
+  const hudPits = document.querySelector('#hud-pits .hud-value');
+  const hudSpeed = document.querySelector('#hud-speed .hud-value');
+  const hudScore = document.querySelector('#hud-score .hud-value');
+  const hudTime = document.querySelector('#hud-time .hud-value');
+  const gameStageEl = document.getElementById('game-stage');
+
+  /* ================= SONIDO (sintetizado, sin archivos externos) ================= */
+  let actx = null, soundOn = true, engineOsc = null, engineGain = null;
+  function ensureAudio(){
+    if(!actx){
+      try{ actx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ soundOn = false; }
+    }
+    if(actx && actx.state === 'suspended') actx.resume();
+  }
+  function beep({freq=440, dur=0.12, type='sine', vol=0.18, glideTo=null, delay=0}){
+    if(!soundOn || !actx) return;
+    const t0 = actx.currentTime + delay;
+    const osc = actx.createOscillator();
+    const g = actx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, t0);
+    if(glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, t0+dur);
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol, t0+0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+    osc.connect(g); g.connect(actx.destination);
+    osc.start(t0); osc.stop(t0+dur+0.02);
+  }
+  function sfxCorrect(){ beep({freq:520, glideTo:900, dur:0.18, type:'triangle', vol:0.2}); beep({freq:780, dur:0.14, type:'triangle', vol:0.15, delay:0.1}); }
+  function sfxIncorrect(){ beep({freq:180, glideTo:90, dur:0.28, type:'sawtooth', vol:0.18}); }
+  function sfxHit(){ beep({freq:120, glideTo:40, dur:0.18, type:'square', vol:0.22}); }
+  function sfxPit(){ beep({freq:660, dur:0.1, type:'sine', vol:0.16}); beep({freq:880, dur:0.12, type:'sine', vol:0.16, delay:0.09}); }
+  function sfxCountdown(final){ beep({freq: final?880:440, dur: final?0.3:0.15, type:'square', vol:0.2}); }
+  function sfxFanfare(){
+    [523,659,784,1047].forEach((f,i)=> beep({freq:f, dur:0.22, type:'triangle', vol:0.2, delay:i*0.13}));
+  }
+  function startEngine(){
+    if(!soundOn || !actx || engineOsc) return;
+    engineOsc = actx.createOscillator(); engineGain = actx.createGain();
+    engineOsc.type = 'sawtooth'; engineOsc.frequency.value = 60;
+    engineGain.gain.value = 0.02;
+    const filt = actx.createBiquadFilter(); filt.type='lowpass'; filt.frequency.value = 400;
+    engineOsc.connect(filt); filt.connect(engineGain); engineGain.connect(actx.destination);
+    engineOsc.start();
+  }
+  function updateEngineSound(speedPct){
+    if(engineOsc){ engineOsc.frequency.setTargetAtTime(55 + speedPct*140, actx.currentTime, 0.08); engineGain.gain.setTargetAtTime(soundOn ? 0.015 + speedPct*0.05 : 0, actx.currentTime, 0.1); }
+  }
+  function stopEngine(){
+    if(engineOsc){ try{ engineOsc.stop(); }catch(e){} engineOsc.disconnect(); engineGain.disconnect(); engineOsc=null; engineGain=null; }
+  }
+  document.getElementById('btn-sound').addEventListener('click', () => {
+    ensureAudio();
+    soundOn = !soundOn;
+    document.getElementById('btn-sound').textContent = soundOn ? '🔊' : '🔇';
+    if(soundOn && state.running && !engineOsc) startEngine();
+    if(!soundOn) stopEngine();
+  });
+
+  /* ================= CONTROLES TÁCTILES ================= */
+  function bindHold(el, key){
+    const on = e => { e.preventDefault(); ensureAudio(); state.keys[key]=true; el.classList.add('pressed'); };
+    const off = e => { if(e) e.preventDefault(); state.keys[key]=false; el.classList.remove('pressed'); };
+    el.addEventListener('touchstart', on, {passive:false});
+    el.addEventListener('touchend', off);
+    el.addEventListener('touchcancel', off);
+    el.addEventListener('mousedown', on);
+    el.addEventListener('mouseup', off);
+    el.addEventListener('mouseleave', off);
+  }
+  bindHold(document.getElementById('tc-accel'), 'arrowup');
+  bindHold(document.getElementById('tc-brake'), 'arrowdown');
+  bindHold(document.getElementById('tc-left'), 'arrowleft');
+  bindHold(document.getElementById('tc-right'), 'arrowright');
+
+  document.addEventListener('keydown', e => {
+    state.keys[e.key.toLowerCase()] = true;
+    if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase())) e.preventDefault();
+  });
+  document.addEventListener('keyup', e => { state.keys[e.key.toLowerCase()] = false; });
+
+  function resetGameState(){
+    state.running = false;
+    state.distance = 0;
+    state.speed = 0;
+    state.carX = 320;
+    state.score = 0;
+    state.pitsCompleted = 0;
+    state.obstacles = [];
+    state.roadOffset = 0;
+    state.hitTimer = 0;
+    state.lastSpawn = 0;
+    state.answers = [];
+    state.pitModalOpen = false;
+  }
+
+  function startGame(){
+    resetGameState();
+    ensureAudio();
+    render(); // dibuja el primer frame estático mientras cuenta
+    const overlay = document.getElementById('countdown-overlay');
+    const numEl = document.getElementById('countdown-num');
+    overlay.classList.add('active');
+    let n = 3;
+    numEl.textContent = n;
+    sfxCountdown(false);
+    const tick = setInterval(() => {
+      n--;
+      if(n > 0){
+        numEl.textContent = n;
+        numEl.style.animation = 'none'; void numEl.offsetWidth; numEl.style.animation = 'pop .5s ease-out';
+        sfxCountdown(false);
+      } else {
+        numEl.textContent = '¡YA!';
+        numEl.style.animation = 'none'; void numEl.offsetWidth; numEl.style.animation = 'pop .5s ease-out';
+        sfxCountdown(true);
+        clearInterval(tick);
+        setTimeout(() => {
+          overlay.classList.remove('active');
+          state.running = true;
+          state.startTime = performance.now();
+          startEngine();
+          requestAnimationFrame(loop);
+        }, 420);
+      }
+    }, 700);
+  }
+
+  const OBSTACLE_TYPES = [
+    { key:'oil',     w:34, h:20, emoji:'🛢️', slow:0.45, label:'mancha de aceite' },
+    { key:'cone',    w:26, h:30, emoji:'🚧', slow:0.55, label:'cono' },
+    { key:'traffic', w:38, h:60, emoji:'🚗', slow:0.30, label:'tráfico lento' }
+  ];
+
+  function spawnObstacle(){
+    const type = OBSTACLE_TYPES[Math.floor(Math.random()*OBSTACLE_TYPES.length)];
+    const lanes = [TRACK_LEFT+50, (TRACK_LEFT+TRACK_RIGHT)/2, TRACK_RIGHT-50];
+    const x = lanes[Math.floor(Math.random()*lanes.length)];
+    state.obstacles.push({ x, y:-40, ...type });
+  }
+
+  let lastTs = 0;
+  function loop(ts){
+    if(!lastTs) lastTs = ts;
+    const dt = Math.min((ts-lastTs)/16.67, 2.2); // normalizado ~60fps, clamp
+    lastTs = ts;
+
+    if(state.running && !state.pitModalOpen){
+      update(dt);
+    }
+    render();
+
+    if(state.pitsCompleted < 10 || state.pitModalOpen || state.running){
+      requestAnimationFrame(loop);
+    }
+  }
+
+  function update(dt){
+    // aceleración / frenado
+    const up = state.keys['arrowup'] || state.keys['w'];
+    const down = state.keys['arrowdown'] || state.keys['s'];
+    const left = state.keys['arrowleft'] || state.keys['a'];
+    const right = state.keys['arrowright'] || state.keys['d'];
+
+    if(up) state.speed += 0.16*dt;
+    else if(down) state.speed -= 0.28*dt;
+    else state.speed -= 0.045*dt;
+    state.speed = Math.max(0, Math.min(state.maxSpeed, state.speed));
+
+    // lateral
+    const lateralAccel = 0.55*dt;
+    if(left) state.carX -= 4.2*dt;
+    if(right) state.carX += 4.2*dt;
+    state.carX = Math.max(TRACK_LEFT + CAR_W/2 + 4, Math.min(TRACK_RIGHT - CAR_W/2 - 4, state.carX));
+
+    // distancia / progreso
+    const distDelta = state.speed * dt * 6;
+    state.distance += distDelta;
+    state.roadOffset = (state.roadOffset + state.speed*dt*4) % 40;
+
+    // puntaje
+    state.score += distDelta * 0.04;
+
+    // spawn de obstáculos
+    state.lastSpawn -= dt;
+    if(state.lastSpawn <= 0){
+      spawnObstacle();
+      state.lastSpawn = 55 - Math.min(30, state.speed*3) + Math.random()*20;
+    }
+
+    // mover obstáculos y colisiones
+    const carLeft = state.carX - CAR_W/2, carRight = state.carX + CAR_W/2;
+    const carTop = CAR_Y, carBottom = CAR_Y + CAR_H;
+
+    for(let i = state.obstacles.length-1; i>=0; i--){
+      const o = state.obstacles[i];
+      o.y += (2.2 + state.speed*1.6) * dt;
+      if(o.y > 640){ state.obstacles.splice(i,1); continue; }
+
+      if(!o.hit){
+        const oLeft = o.x - o.w/2, oRight = o.x + o.w/2;
+        const oTop = o.y - o.h/2, oBottom = o.y + o.h/2;
+        const overlap = carLeft < oRight && carRight > oLeft && carTop < oBottom && carBottom > oTop;
+        if(overlap){
+          o.hit = true;
+          state.speed *= o.slow;
+          state.score = Math.max(0, state.score - 6);
+          triggerHitFlash();
+        }
+      }
+    }
+
+    // banner de pit próximo
+    const nextThreshold = (state.pitsCompleted+1) * SEGMENT;
+    const remaining = nextThreshold - state.distance;
+    if(remaining < 700 && state.pitsCompleted < 10){
+      if(!pitBannerEl.classList.contains('show')) sfxPit();
+      pitBannerEl.textContent = `⛽ PIT #${state.pitsCompleted+1} A ${Math.max(0,Math.round(remaining))} m`;
+      pitBannerEl.classList.add('show');
+    } else {
+      pitBannerEl.classList.remove('show');
+    }
+
+    // llegar a un pit
+    if(state.distance >= nextThreshold && state.pitsCompleted < 10){
+      openPitModal(state.pitsCompleted);
+    }
+
+    // HUD
+    const kmh = Math.round(state.speed * 24);
+    hudSpeed.textContent = kmh + " km/h";
+    hudScore.textContent = Math.round(state.score);
+    hudPits.textContent = `${state.pitsCompleted} / 10`;
+    const elapsed = Math.floor((performance.now()-state.startTime)/1000);
+    hudTime.textContent = formatTime(elapsed);
+
+    // aguja del velocímetro: -90deg (0) a +90deg (max)
+    const pct = state.speed/state.maxSpeed;
+    gaugeNeedle.style.transform = `rotate(${-90 + pct*180}deg)`;
+    updateEngineSound(pct);
+
+    if(state.hitTimer > 0){
+      state.hitTimer -= dt;
+      hitFlashEl.style.background = `rgba(255,43,76,${Math.max(0, state.hitTimer/18)*0.35})`;
+    } else {
+      hitFlashEl.style.background = 'rgba(255,43,76,0)';
+    }
+  }
+
+  function triggerHitFlash(){
+    state.hitTimer = 18;
+    sfxHit();
+    gameStageEl.classList.remove('shake'); void gameStageEl.offsetWidth; gameStageEl.classList.add('shake');
+  }
+
+  function formatTime(sec){
+    const m = Math.floor(sec/60).toString().padStart(2,'0');
+    const s = (sec%60).toString().padStart(2,'0');
+    return `${m}:${s}`;
+  }
+
+  /* ---------- RENDER ---------- */
+  function render(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // fondo exterior
+    ctx.fillStyle = '#0a0a10';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // pista
+    ctx.fillStyle = '#17171f';
+    ctx.fillRect(TRACK_LEFT, 0, TRACK_RIGHT-TRACK_LEFT, canvas.height);
+
+    // bordes neón
+    ctx.fillStyle = '#ff2b4c';
+    ctx.fillRect(TRACK_LEFT-6, 0, 6, canvas.height);
+    ctx.fillRect(TRACK_RIGHT, 0, 6, canvas.height);
+
+    // zona de pits lateral derecha
+    ctx.fillStyle = 'rgba(255,43,214,0.07)';
+    ctx.fillRect(TRACK_RIGHT+6, 0, 40, canvas.height);
+    ctx.save();
+    ctx.translate(TRACK_RIGHT+26, canvas.height/2);
+    ctx.rotate(Math.PI/2);
+    ctx.fillStyle = 'rgba(255,43,214,0.5)';
+    ctx.font = "11px Consolas, monospace";
+    ctx.textAlign = 'center';
+    ctx.fillText('· PITS · PITS · PITS ·', 0, 0);
+    ctx.restore();
+
+    // líneas de carril discontinuas (scroll)
+    ctx.strokeStyle = 'rgba(233,236,243,0.35)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([22,18]);
+    ctx.lineDashOffset = -state.roadOffset;
+    const laneX1 = TRACK_LEFT + (TRACK_RIGHT-TRACK_LEFT)/3;
+    const laneX2 = TRACK_LEFT + 2*(TRACK_RIGHT-TRACK_LEFT)/3;
+    [laneX1, laneX2].forEach(x=>{
+      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    // obstáculos
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    state.obstacles.forEach(o=>{
+      ctx.font = `${o.h}px sans-serif`;
+      ctx.globalAlpha = o.hit ? 0.35 : 1;
+      ctx.fillText(o.emoji, o.x, o.y);
+      ctx.globalAlpha = 1;
+    });
+
+    // carro
+    drawCar(state.carX, CAR_Y);
+  }
+
+  function drawCar(cx, cy){
+    ctx.save();
+    ctx.translate(cx, cy + CAR_H/2);
+    // sombra
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(0, 6, CAR_W/1.6, 8, 0, 0, Math.PI*2);
+    ctx.fill();
+    // carrocería
+    const grad = ctx.createLinearGradient(-CAR_W/2,0,CAR_W/2,0);
+    grad.addColorStop(0,'#ff2b4c'); grad.addColorStop(1,'#ff6b3d');
+    ctx.fillStyle = grad;
+    roundRect(ctx, -CAR_W/2, -CAR_H, CAR_W, CAR_H, 8);
+    ctx.fill();
+    // parabrisas
+    ctx.fillStyle = 'rgba(41,241,255,0.85)';
+    roundRect(ctx, -CAR_W/2+6, -CAR_H+10, CAR_W-12, 18, 4);
+    ctx.fill();
+    // luces
+    ctx.fillStyle = '#ffd93d';
+    ctx.fillRect(-CAR_W/2+3, -CAR_H+2, 8, 5);
+    ctx.fillRect(CAR_W/2-11, -CAR_H+2, 8, 5);
+    ctx.restore();
+  }
+
+  function roundRect(ctx,x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+  }
+
+  /* ================= MODAL DE PIT ================= */
+  const pitOverlay = document.getElementById('pit-modal-overlay');
+  const pitTitle = document.getElementById('pit-modal-title');
+  const pitQuestionEl = document.getElementById('pit-question');
+  const pitOptionsEl = document.getElementById('pit-options');
+  const pitFeedbackEl = document.getElementById('pit-feedback');
+  const pitContinueBtn = document.getElementById('pit-continue');
+
+  function openPitModal(pitIndex){
+    state.pitModalOpen = true;
+    pitOverlay.classList.add('active');
+    pitBannerEl.classList.remove('show');
+    const q = QUESTIONS[pitIndex];
+    pitTitle.textContent = `PIT #${pitIndex+1} / 10`;
+    pitQuestionEl.textContent = q.q;
+    pitFeedbackEl.textContent = '';
+    pitContinueBtn.style.display = 'none';
+    pitOptionsEl.innerHTML = '';
+
+    q.opts.forEach((optText, idx)=>{
+      const btn = document.createElement('button');
+      btn.className = 'opt-btn';
+      btn.textContent = `${String.fromCharCode(65+idx)}) ${optText}`;
+      btn.addEventListener('click', () => selectAnswer(pitIndex, idx));
+      pitOptionsEl.appendChild(btn);
+    });
+  }
+
+  function selectAnswer(pitIndex, chosenIdx){
+    const q = QUESTIONS[pitIndex];
+    const correct = chosenIdx === q.correct;
+    const buttons = pitOptionsEl.querySelectorAll('.opt-btn');
+    buttons.forEach((b,idx)=>{
+      b.disabled = true;
+      if(idx === q.correct) b.classList.add('correct');
+      else if(idx === chosenIdx) b.classList.add('incorrect');
+    });
+    pitFeedbackEl.textContent = (correct ? '✅ ¡Correcto! ' : '❌ Incorrecto. ') + q.exp;
+    pitContinueBtn.style.display = 'inline-block';
+    if(correct) sfxCorrect(); else sfxIncorrect();
+
+    state.answers.push({ qIndex: pitIndex, chosenIndex: chosenIdx, correct });
+
+    pitContinueBtn.onclick = () => {
+      pitOverlay.classList.remove('active');
+      state.pitModalOpen = false;
+      state.pitsCompleted++;
+      state.score += correct ? 15 : 0;
+      if(state.pitsCompleted >= 10){
+        finishRace();
+      } else {
+        lastTs = 0;
+        requestAnimationFrame(loop);
+      }
+    };
+  }
+
+  /* ================= FINAL ================= */
+  function finishRace(){
+    state.running = false;
+    stopEngine();
+    sfxFanfare();
+    state.endTime = performance.now();
+    const totalSeconds = Math.floor((state.endTime-state.startTime)/1000);
+    const correctCount = state.answers.filter(a=>a.correct).length;
+    const grade = correctCount.toFixed(1);
+
+    document.getElementById('final-name').textContent = state.studentName;
+    document.getElementById('final-code').textContent = state.studentCode;
+    document.getElementById('final-grade').textContent = grade;
+    document.getElementById('final-correct').textContent = `${correctCount} / 10`;
+    document.getElementById('final-pits').textContent = `${state.pitsCompleted} / 10`;
+    document.getElementById('final-time').textContent = formatTime(totalSeconds);
+    document.getElementById('final-arcade-score').textContent = Math.round(state.score);
+
+    const breakdownEl = document.getElementById('final-breakdown');
+    breakdownEl.innerHTML = '';
+    state.answers.forEach((a, i) => {
+      const q = QUESTIONS[a.qIndex];
+      const row = document.createElement('div');
+      row.className = 'b-item ' + (a.correct ? 'ok' : 'no');
+      row.innerHTML = `<span class="mark">${a.correct ? '✔' : '✘'}</span>
+        <span>Pit ${i+1}: ${q.q}<br><span style="color:#5c5e70">Tu respuesta: ${q.opts[a.chosenIndex]}${a.correct ? '' : ' · Correcta: ' + q.opts[q.correct]}</span></span>`;
+      breakdownEl.appendChild(row);
+    });
+
+    showScreen('screen-final');
+    launchConfetti();
+  }
+
+  /* ================= CONFETI (canvas simple) ================= */
+  function launchConfetti(){
+    const cv = document.getElementById('confetti-canvas');
+    const cctx = cv.getContext('2d');
+    const resize = () => { cv.width = cv.parentElement.offsetWidth; cv.height = cv.parentElement.offsetHeight; };
+    resize();
+    const colors = ['#ff2b4c','#ffd93d','#29f1ff','#ff2bd6','#37ff9a'];
+    const pieces = Array.from({length:110}, () => ({
+      x: Math.random()*cv.width, y: -20 - Math.random()*cv.height*0.5,
+      w: 5+Math.random()*5, h: 8+Math.random()*6,
+      vy: 2+Math.random()*3, vx: -1.5+Math.random()*3,
+      rot: Math.random()*Math.PI, vr: -0.15+Math.random()*0.3,
+      color: colors[Math.floor(Math.random()*colors.length)]
+    }));
+    let frames = 0;
+    function frame(){
+      frames++;
+      cctx.clearRect(0,0,cv.width,cv.height);
+      pieces.forEach(p=>{
+        p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+        cctx.save(); cctx.translate(p.x,p.y); cctx.rotate(p.rot);
+        cctx.fillStyle = p.color; cctx.fillRect(-p.w/2,-p.h/2,p.w,p.h);
+        cctx.restore();
+      });
+      if(frames < 260) requestAnimationFrame(frame);
+      else cctx.clearRect(0,0,cv.width,cv.height);
+    }
+    frame();
+  }
+
+  document.getElementById('btn-restart').addEventListener('click', () => {
+    inName.value = ''; inCode.value = '';
+    checkRegisterReady();
+    showScreen('screen-register');
+  });
+  document.getElementById('btn-print').addEventListener('click', () => window.print());
+
+})();
+</script>
+</body>
+</html>
